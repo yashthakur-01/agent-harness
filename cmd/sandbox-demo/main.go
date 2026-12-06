@@ -10,51 +10,78 @@ import (
 )
 
 func main() {
-
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 
-	// var sb sandbox.Sandbox = sandbox.NewDockerSandbox(sandbox.Config{
-	// 	Image:    "alpine:latest",
-	// 	MemoryMB: 512,
-	// })
-
+	// Switch between Docker and K8s by swapping this constructor:
 	sb, err := sandbox.NewK8sSandbox(sandbox.Config{
-		Image:    "alpine:latest",
-		MemoryMB: 256,
+		Image:    "agent-sandbox:v1",
+		MemoryMB: 512,
 	})
 	if err != nil {
 		log.Fatalf("NewK8sSandbox failed: %v", err)
 	}
 
-	fmt.Println("createing sandbox")
-
-	err = sb.Create(ctx)
-
-	if err != nil {
-		log.Fatalf("error occured creating sandbox: %v", err)
+	fmt.Println("1. Creating sandbox...")
+	if err := sb.Create(ctx); err != nil {
+		log.Fatalf("Create failed: %v", err)
 	}
-
 	defer func() {
-		fmt.Println("deleting sandbox")
+		fmt.Println("8. Destroying sandbox...")
 		if err := sb.Destroy(context.Background()); err != nil {
-			log.Printf("destroy failed: %v", err)
+			log.Printf("Destroy failed: %v", err)
 		}
 	}()
 
-	fmt.Println("writing command in the sandbox")
+	mgr := sandbox.NewSandboxManager(sb)
 
-	res, err := sb.Exec(ctx, []string{"sh", "-c", "echo 'hello from inside docker' > /tmp/test.txt"})
-
-	if err != nil {
-		log.Fatalf("exec 1 failed: %v", err)
+	repoURL := "https://github.com/yashthakur-01/AMIEDD"
+	fmt.Printf("2. Cloning %s into /workspace...\n", repoURL)
+	if err := mgr.CloneRepository(ctx, repoURL, ""); err != nil {
+		log.Fatalf("CloneRepository failed: %v", err)
 	}
-	fmt.Printf("ExitCode=%d \n", res.ExitCode)
 
-	fmt.Println("3. Reading that file back...")
-	res, err = sb.Exec(ctx, []string{"cat", "/tmp/test.txt"})
+	fmt.Println("3. Getting file tree...")
+	tree, err := mgr.GetFileTree(ctx)
 	if err != nil {
-		log.Fatalf("Exec 2 failed: %v", err)
+		log.Fatalf("GetFileTree failed: %v", err)
 	}
-	fmt.Printf("   ExitCode=%d | Stdout=%q\n", res.ExitCode, res.Stdout)
+	fmt.Println(tree)
+
+	fmt.Println("4. Listing files...")
+	files, err := mgr.ListFiles(ctx, ".")
+	if err != nil {
+		log.Fatalf("ListFiles failed: %v", err)
+	}
+	fmt.Println(files)
+
+	fmt.Println("5. Searching for 'blood' in codebase...")
+	matches, err := mgr.SearchCode(ctx, "blood")
+	if err != nil {
+		log.Fatalf("SearchCode failed: %v", err)
+	}
+	fmt.Println(matches)
+
+	fmt.Println("6. Reading README.md (if present)...")
+	if readme, err := mgr.ReadFile(ctx, "README.md"); err != nil {
+		fmt.Printf("   Could not read README.md: %v\n", err)
+	} else {
+		fmt.Println(readme)
+	}
+
+	fmt.Println("7. Applying a sample patch and checking git diff...")
+	samplePatch := `--- /dev/null
++++ b/SANDBOX_TEST.md
+@@ -0,0 +1 @@
++Edited inside autonomous sandbox
+`
+	if err := mgr.ApplyPatch(ctx, samplePatch); err != nil {
+		log.Fatalf("ApplyPatch failed: %v", err)
+	}
+
+	diff, err := mgr.GetGitDiff(ctx)
+	if err != nil {
+		log.Fatalf("GetGitDiff failed: %v", err)
+	}
+	fmt.Printf("Git Diff:\n%s\n", diff)
 }
