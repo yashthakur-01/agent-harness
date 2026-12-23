@@ -1,0 +1,37 @@
+version: '3'
+
+tasks:
+  run:
+    desc: Run the sandbox API server
+    cmds:
+      - go run ./cmd/server
+
+  build:
+    desc: Build all Go packages
+    cmds:
+      - go build ./...
+
+  vet:
+    desc: Run go vet
+    cmds:
+      - go vet ./...
+
+  fmt:
+    desc: Format Go code
+    cmds:
+      - gofmt -w .
+
+  demo:
+    desc: Run the sandbox CLI demo
+    cmds:
+      - go run ./cmd/sandbox-demo
+
+  sandbox:build:
+    desc: Build the sandbox Docker image
+    cmds:
+      - docker build -t agent-sandbox:v1 ./internal/sandbox
+
+  sandbox:kind-load:
+    desc: Load the sandbox image into the local kind cluster
+    cmds:
+      - kind load docker-image agent-sandbox:v1 --name agent-dev

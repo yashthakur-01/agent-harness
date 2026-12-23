@@ -9,7 +9,7 @@ import (
 )
 
 type SandboxManager struct {
-	provider Sandbox 
+	provider Sandbox
 	workDir  string
 }
 
@@ -138,6 +138,6 @@ func (s *SandboxManager) GetGitDiff(ctx context.Context) (string, error) {
 	return res.Stdout, nil
 }
 
-func (s *SandboxManager) Destroy(ctx context.Context) (error) {
+func (s *SandboxManager) Destroy(ctx context.Context) error {
 	return s.provider.Destroy(ctx)
 }
