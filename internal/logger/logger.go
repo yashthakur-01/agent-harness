@@ -13,6 +13,8 @@ import (
 func New(appEnv string) zerolog.Logger {
 	var out io.Writer = os.Stdout
 
+	// In development, pretty-print logs for readability; in production, emit raw JSON
+	// so log aggregators (Grafana/Datadog/K8s) can index fields automatically.
 	if appEnv != "production" {
 		out = zerolog.ConsoleWriter{
 			Out:        os.Stdout,

@@ -20,14 +20,17 @@ import (
 	executil "k8s.io/client-go/util/exec"
 )
 
+// K8sSandbox implements the Sandbox interface using Kubernetes Pods via client-go.
 type K8sSandbox struct {
 	cfg       Config
 	namespace string
-	podName   string
-	clientset *kubernetes.Clientset
-	restCfg   *rest.Config
+	podName   string                // Saved after Create() so Exec() and Destroy() target this Pod
+	clientset *kubernetes.Clientset // Kubernetes API client (create/get/delete Pods)
+	restCfg   *rest.Config          // Raw cluster URL & credentials needed by SPDYExecutor
 }
 
+// NewK8sSandbox loads ~/.kube/config (created by `kind create cluster`) and
+// initializes the Kubernetes API client.
 func NewK8sSandbox(cfg Config) (*K8sSandbox, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -54,9 +57,12 @@ func NewK8sSandbox(cfg Config) (*K8sSandbox, error) {
 	}, nil
 }
 
+// Create schedules a Pod running `sleep infinity` and polls until it is Running.
 func (k *K8sSandbox) Create(ctx context.Context) error {
+	// Unique Pod name per sandbox (Kubernetes rejects duplicate names in a namespace).
 	podName := fmt.Sprintf("sandbox-%d", time.Now().UnixNano())
 
+	// Equivalent to a Kubernetes pod.yaml container spec, written as Go structs.
 	container := corev1.Container{
 		Name:    "sandbox",
 		Image:   k.cfg.Image,
@@ -77,6 +83,7 @@ func (k *K8sSandbox) Create(ctx context.Context) error {
 			Namespace: k.namespace,
 		},
 		Spec: corev1.PodSpec{
+			// Never auto-restart a crashed sandbox; let the caller inspect or destroy it.
 			RestartPolicy: corev1.RestartPolicyNever,
 			Containers:    []corev1.Container{container},
 		},
@@ -104,6 +111,7 @@ func (k *K8sSandbox) Create(ctx context.Context) error {
 			return fmt.Errorf("pod exited early with phase: %s", p.Status.Phase)
 		}
 
+		// Abort immediately if ctx times out/cancels; otherwise check again on next tick.
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -112,11 +120,14 @@ func (k *K8sSandbox) Create(ctx context.Context) error {
 	}
 }
 
+// Exec runs command inside the Pod's "sandbox" container using SPDY streaming
+// (the same mechanism `kubectl exec` uses under the hood).
 func (k *K8sSandbox) Exec(ctx context.Context, command []string) (ExecResult, error) {
 	if k.podName == "" {
 		return ExecResult{}, errors.New("sandbox pod not created yet")
 	}
 
+	// Build the Kubernetes API exec URL: POST .../pods/{name}/exec
 	req := k.clientset.CoreV1().RESTClient().Post().
 		Resource("pods").
 		Name(k.podName).
@@ -146,6 +157,8 @@ func (k *K8sSandbox) Exec(ctx context.Context, command []string) (ExecResult, er
 	}
 
 	if err != nil {
+		// CodeExitError means the command ran and exited non-zero (e.g. failed tests),
+		// not that the Kubernetes API call itself broke.
 		var exitErr executil.CodeExitError
 		if errors.As(err, &exitErr) {
 			result.ExitCode = exitErr.ExitStatus()
@@ -157,6 +170,7 @@ func (k *K8sSandbox) Exec(ctx context.Context, command []string) (ExecResult, er
 	return result, nil
 }
 
+// Destroy deletes the Pod immediately. Safe to call more than once (idempotent).
 func (k *K8sSandbox) Destroy(ctx context.Context) error {
 	if k.podName == "" {
 		return nil

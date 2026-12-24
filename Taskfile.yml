@@ -1,18 +1,26 @@
 version: '3'
 
 tasks:
+  tidy:
+    desc: Automatically add missing and remove unused Go modules from imports
+    cmds:
+      - go mod tidy
+
   run:
-    desc: Run the sandbox API server
+    desc: Run the sandbox API & MCP server
+    deps: [tidy]
     cmds:
       - go run ./cmd/server
 
   build:
     desc: Build all Go packages
+    deps: [tidy]
     cmds:
       - go build ./...
 
   vet:
     desc: Run go vet
+    deps: [tidy]
     cmds:
       - go vet ./...
 
@@ -23,6 +31,7 @@ tasks:
 
   demo:
     desc: Run the sandbox CLI demo
+    deps: [tidy]
     cmds:
       - go run ./cmd/sandbox-demo
 

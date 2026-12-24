@@ -17,18 +17,22 @@ type SandboxRepository struct {
 	sandboxes map[string]*sandbox.SandboxManager
 }
 
+// NewSandboxRepository initializes an empty in-memory sandbox store.
 func NewSandboxRepository() *SandboxRepository {
 	return &SandboxRepository{
 		sandboxes: make(map[string]*sandbox.SandboxManager),
 	}
 }
 
+// Save stores a sandbox manager under id using an exclusive write lock.
 func (r *SandboxRepository) Save(id string, mgr *sandbox.SandboxManager) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.sandboxes[id] = mgr
 }
 
+// Get retrieves a sandbox manager by id using a shared read lock
+// (allows multiple concurrent readers at once).
 func (r *SandboxRepository) Get(id string) (*sandbox.SandboxManager, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -39,6 +43,7 @@ func (r *SandboxRepository) Get(id string) (*sandbox.SandboxManager, error) {
 	return mgr, nil
 }
 
+// Delete removes id from the store and returns the manager so the caller can Destroy it.
 func (r *SandboxRepository) Delete(id string) (*sandbox.SandboxManager, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

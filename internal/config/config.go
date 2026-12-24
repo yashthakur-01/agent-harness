@@ -20,6 +20,7 @@ type Config struct {
 func Load() (*Config, error) {
 	k := koanf.New(".")
 
+	// Start with sensible defaults so the server runs locally without a .env file.
 	cfg := &Config{
 		Port:            "8080",
 		AppEnv:          "development",
@@ -27,6 +28,8 @@ func Load() (*Config, error) {
 		SandboxMemoryMB: 512,
 	}
 
+	// Load environment variables, lowercasing names (e.g. SANDBOX_IMAGE -> sandbox_image)
+	// to match the `koanf:"..."` struct tags above.
 	if err := k.Load(env.Provider("", ".", func(s string) string {
 		return strings.ToLower(s)
 	}), nil); err != nil {

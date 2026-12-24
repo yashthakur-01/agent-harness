@@ -12,10 +12,12 @@ type CustomValidator struct {
 	validate *validator.Validate
 }
 
+// New creates a CustomValidator backed by go-playground/validator.
 func New() *CustomValidator {
 	return &CustomValidator{validate: validator.New()}
 }
 
+// Validate checks `validate:"..."` struct tags when handlers call c.Validate(&req).
 func (cv *CustomValidator) Validate(i any) error {
 	if err := cv.validate.Struct(i); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())

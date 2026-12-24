@@ -32,6 +32,8 @@ func NewSandboxService(repo *repository.SandboxRepository, cfg *config.Config) *
 	}
 }
 
+// CreateSandbox applies defaults, boots a Docker or Kubernetes sandbox, clones
+// RepoURL if provided (rolling back on failure), saves it, and returns its ID.
 func (s *SandboxService) CreateSandbox(ctx context.Context, input CreateSandboxInput) (string, error) {
 	image := input.Image
 	if image == "" {
@@ -66,6 +68,8 @@ func (s *SandboxService) CreateSandbox(ctx context.Context, input CreateSandboxI
 	mgr := sandbox.NewSandboxManager(sb)
 	if input.RepoURL != "" {
 		if err := mgr.CloneRepository(ctx, input.RepoURL, input.Branch); err != nil {
+			// Roll back: destroy the container/Pod so failed clones don't leak resources.
+			// Use context.Background() in case the caller's ctx was already cancelled.
 			_ = mgr.Destroy(context.Background())
 			return "", fmt.Errorf("clone repository: %w", err)
 		}
@@ -76,6 +80,7 @@ func (s *SandboxService) CreateSandbox(ctx context.Context, input CreateSandboxI
 	return id, nil
 }
 
+// DestroySandbox removes the sandbox from the repository and tears down its container/Pod.
 func (s *SandboxService) DestroySandbox(ctx context.Context, id string) error {
 	mgr, err := s.repo.Delete(id)
 	if err != nil {

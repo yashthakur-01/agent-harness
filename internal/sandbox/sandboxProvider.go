@@ -8,11 +8,14 @@ import (
 	"strings"
 )
 
+// SandboxManager wraps a Sandbox provider (Docker or K8s) with high-level
+// workspace operations used by the AI coding agent.
 type SandboxManager struct {
-	provider Sandbox
-	workDir  string
+	provider Sandbox // Interface value (never *Sandbox)
+	workDir  string  // Root directory inside the container where repos are cloned
 }
 
+// NewSandboxManager creates a manager targeting /workspace inside provider.
 func NewSandboxManager(provider Sandbox) *SandboxManager {
 	return &SandboxManager{
 		provider: provider,
@@ -32,6 +35,7 @@ func (s *SandboxManager) runChecked(ctx context.Context, cmd []string) (ExecResu
 	return res, nil
 }
 
+// CloneRepository performs a shallow clone (--depth 1) of repoURL into workDir.
 func (s *SandboxManager) CloneRepository(ctx context.Context, repoURL, branch string) error {
 	args := []string{"git", "clone", "--depth", "1"}
 
@@ -46,6 +50,7 @@ func (s *SandboxManager) CloneRepository(ctx context.Context, repoURL, branch st
 	return err
 }
 
+// ListFiles returns files and folders under dir (up to depth 2), excluding .git.
 func (s *SandboxManager) ListFiles(ctx context.Context, dir string) ([]string, error) {
 	target := s.workDir
 	if dir != "" && dir != "." {
@@ -69,6 +74,7 @@ func (s *SandboxManager) ListFiles(ctx context.Context, dir string) ([]string, e
 	return files, nil
 }
 
+// ReadFile returns the contents of filePath relative to workDir.
 func (s *SandboxManager) ReadFile(ctx context.Context, filePath string) (string, error) {
 	fullPath := path.Join(s.workDir, filePath)
 
@@ -80,8 +86,10 @@ func (s *SandboxManager) ReadFile(ctx context.Context, filePath string) (string,
 	return res.Stdout, nil
 }
 
+// SearchCode searches workDir using ripgrep (`rg`), returning up to 50 matches per file.
 func (s *SandboxManager) SearchCode(ctx context.Context, query string) (string, error) {
 	args := []string{"rg", "--line-number", "--no-heading", "--max-count", "50", query, s.workDir}
+	// Call Exec directly (not runChecked) because rg exits 1 when 0 matches are found.
 	res, err := s.provider.Exec(ctx, args)
 
 	if err != nil {
@@ -99,6 +107,8 @@ func (s *SandboxManager) SearchCode(ctx context.Context, query string) (string, 
 	return res.Stdout, nil
 }
 
+// ApplyPatch applies a unified diff patch using base64 encoding so quotes,
+// newlines, and `$` characters in code patches cannot break the shell command.
 func (s *SandboxManager) ApplyPatch(ctx context.Context, patch string) error {
 	encoded := base64.StdEncoding.EncodeToString([]byte(patch))
 	shellCmd := fmt.Sprintf("echo %s | base64 -d | git -C %s apply --whitespace=nowarn -", encoded, s.workDir)
@@ -108,6 +118,8 @@ func (s *SandboxManager) ApplyPatch(ctx context.Context, patch string) error {
 	return err
 }
 
+// RunTests executes testCmd inside workDir and always returns ExecResult (even on
+// non-zero exit code) so the AI agent can read stderr/stdout and fix failures.
 func (s *SandboxManager) RunTests(ctx context.Context, testCmd string) (ExecResult, error) {
 
 	shellCmd := fmt.Sprintf("cd %s && %s", s.workDir, testCmd)
@@ -115,6 +127,7 @@ func (s *SandboxManager) RunTests(ctx context.Context, testCmd string) (ExecResu
 
 }
 
+// GetFileTree returns a visual directory tree of workDir (ignoring .git and common build dirs).
 func (s *SandboxManager) GetFileTree(ctx context.Context) (string, error) {
 	args := []string{
 		"tree", "-a", "-I", ".git|node_modules|__pycache__|.venv", "-L", "4", s.workDir,
@@ -127,7 +140,9 @@ func (s *SandboxManager) GetFileTree(ctx context.Context) (string, error) {
 	return res.Stdout, nil
 }
 
+// GetGitDiff returns the unified diff against HEAD, including newly created files.
 func (s *SandboxManager) GetGitDiff(ctx context.Context) (string, error) {
+	// `git add -N .` marks untracked files as intent-to-add so `git diff` includes them.
 	if _, err := s.runChecked(ctx, []string{"git", "-C", s.workDir, "add", "-N", "."}); err != nil {
 		return "", err
 	}
@@ -138,6 +153,7 @@ func (s *SandboxManager) GetGitDiff(ctx context.Context) (string, error) {
 	return res.Stdout, nil
 }
 
+// Destroy tears down the underlying Docker container or Kubernetes Pod.
 func (s *SandboxManager) Destroy(ctx context.Context) error {
 	return s.provider.Destroy(ctx)
 }

@@ -18,6 +18,8 @@ func NewSandboxHandler(svc *service.SandboxService) *SandboxHandler {
 	return &SandboxHandler{svc: svc}
 }
 
+// bindAndValidate parses the JSON request body into T (`c.Bind`) and checks
+// `validate:"..."` struct tags (`c.Validate`) using the validator attached in router.go.
 func bindAndValidate[T any](c echo.Context) (T, error) {
 	var req T
 	if err := c.Bind(&req); err != nil {
@@ -29,6 +31,7 @@ func bindAndValidate[T any](c echo.Context) (T, error) {
 	return req, nil
 }
 
+// handleServiceError maps domain errors (like ErrSandboxNotFound) to HTTP status codes.
 func handleServiceError(c echo.Context, err error) error {
 	if errors.Is(err, repository.ErrSandboxNotFound) {
 		return c.JSON(http.StatusNotFound, map[string]string{"error": err.Error()})
@@ -36,6 +39,7 @@ func handleServiceError(c echo.Context, err error) error {
 	return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
 }
 
+// Create handles POST /api/v1/sandboxes — provisions a sandbox and optionally clones a repo.
 func (h *SandboxHandler) Create(c echo.Context) error {
 	req, err := bindAndValidate[struct {
 		RepoURL  string `json:"repo_url" validate:"omitempty,url"`
@@ -151,6 +155,7 @@ func (h *SandboxHandler) Diff(c echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]string{"diff": diff})
 }
 
+// Destroy handles DELETE /api/v1/sandboxes/:id — deletes the sandbox container/Pod.
 func (h *SandboxHandler) Destroy(c echo.Context) error {
 	if err := h.svc.DestroySandbox(c.Request().Context(), c.Param("id")); err != nil {
 		return handleServiceError(c, err)

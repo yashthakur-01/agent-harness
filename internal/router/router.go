@@ -11,20 +11,24 @@ import (
 	"github.com/yashthakur-01/agent-harness/internal/validator"
 )
 
-// New configures Echo middleware, validation, and all API routes.
-func New(log zerolog.Logger, sandboxHandler *handler.SandboxHandler) *echo.Echo {
+// New configures Echo middleware, validation, REST routes, and the MCP endpoint.
+func New(log zerolog.Logger, sandboxHandler *handler.SandboxHandler, mcpHandler http.Handler) *echo.Echo {
 	e := echo.New()
 	e.HideBanner = true
+	// Attaching Validator here makes `c.Validate(&req)` work inside every handler.
 	e.Validator = validator.New()
 
+	// Global middleware runs on every incoming HTTP request in registration order.
 	e.Use(echomw.Recover())
 	e.Use(echomw.CORS())
 	e.Use(middleware.RequestLogger(log))
 
+	// Lightweight health check for Docker/Kubernetes readiness probes.
 	e.GET("/health", func(c echo.Context) error {
 		return c.JSON(http.StatusOK, map[string]string{"status": "ok"})
 	})
 
+	// Versioned REST API routes for frontend / curl / direct service callers.
 	v1 := e.Group("/api/v1")
 	sandboxes := v1.Group("/sandboxes")
 	sandboxes.POST("", sandboxHandler.Create)
@@ -36,6 +40,10 @@ func New(log zerolog.Logger, sandboxHandler *handler.SandboxHandler) *echo.Echo 
 	sandboxes.POST("/:id/test", sandboxHandler.Test)
 	sandboxes.GET("/:id/diff", sandboxHandler.Diff)
 	sandboxes.DELETE("/:id", sandboxHandler.Destroy)
+
+	// Mount MCP Streamable HTTP server. Use Any (not just POST) because Streamable
+	// HTTP uses POST (calls), GET (SSE streams), and DELETE (session teardown).
+	e.Any("/mcp/v1/sandbox", echo.WrapHandler(mcpHandler))
 
 	return e
 }
