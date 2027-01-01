@@ -33,7 +33,12 @@ func main() {
 	sandboxHandler := handler.NewSandboxHandler(sandboxService)
 	mcpHandler := mcp.NewHTTPHandler(sandboxService, log)
 
-	e := router.New(log, sandboxHandler, mcpHandler)
+	taskRepo := repository.NewTaskRepository()
+	agentRunner := service.NewHTTPAgentRunner(cfg.AgentURL)
+	taskService := service.NewTaskService(taskRepo, sandboxService, agentRunner, cfg.PublicURL, log)
+	taskHandler := handler.NewTaskHandler(taskService)
+
+	e := router.New(log, sandboxHandler, taskHandler, mcpHandler)
 	srv := server.New(e, cfg, log)
 
 	// 4. Start serving HTTP traffic and the sandbox TTL reaper (checks every 1m,

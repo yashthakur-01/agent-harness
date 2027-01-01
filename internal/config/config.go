@@ -14,6 +14,8 @@ type Config struct {
 	AppEnv          string `koanf:"app_env"`
 	SandboxImage    string `koanf:"sandbox_image"`
 	SandboxMemoryMB int64  `koanf:"sandbox_memory_mb"`
+	AgentURL        string `koanf:"agent_url"`  // Base URL of Python LangGraph service
+	PublicURL       string `koanf:"public_url"` // Callback base URL Python posts events to
 }
 
 // Load reads environment variables into Config with sensible defaults.
@@ -26,6 +28,8 @@ func Load() (*Config, error) {
 		AppEnv:          "development",
 		SandboxImage:    "agent-sandbox:v1",
 		SandboxMemoryMB: 512,
+		AgentURL:        "http://localhost:8000",
+		PublicURL:       "http://localhost:8080",
 	}
 
 	// Load environment variables, lowercasing names (e.g. SANDBOX_IMAGE -> sandbox_image)

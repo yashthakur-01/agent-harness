@@ -12,7 +12,12 @@ import (
 )
 
 // New configures Echo middleware, validation, REST routes, and the MCP endpoint.
-func New(log zerolog.Logger, sandboxHandler *handler.SandboxHandler, mcpHandler http.Handler) *echo.Echo {
+func New(
+	log zerolog.Logger,
+	sandboxHandler *handler.SandboxHandler,
+	taskHandler *handler.TaskHandler,
+	mcpHandler http.Handler,
+) *echo.Echo {
 	e := echo.New()
 	e.HideBanner = true
 	// Attaching Validator here makes `c.Validate(&req)` work inside every handler.
@@ -40,6 +45,17 @@ func New(log zerolog.Logger, sandboxHandler *handler.SandboxHandler, mcpHandler 
 	sandboxes.POST("/:id/test", sandboxHandler.Test)
 	sandboxes.GET("/:id/diff", sandboxHandler.Diff)
 	sandboxes.DELETE("/:id", sandboxHandler.Destroy)
+
+	// User-facing task API (async execution, SSE streaming, feedback, cancel, approve/reject).
+	tasks := v1.Group("/tasks")
+	tasks.POST("", taskHandler.Create)
+	tasks.GET("/:id", taskHandler.Get)
+	tasks.GET("/:id/events", taskHandler.StreamEvents)
+	tasks.POST("/:id/events", taskHandler.PublishEvent)
+	tasks.POST("/:id/feedback", taskHandler.Feedback)
+	tasks.POST("/:id/cancel", taskHandler.Cancel)
+	tasks.POST("/:id/approve", taskHandler.Approve)
+	tasks.POST("/:id/reject", taskHandler.Reject)
 
 	// Mount MCP Streamable HTTP server. Use Any (not just POST) because Streamable
 	// HTTP uses POST (calls), GET (SSE streams), and DELETE (session teardown).
