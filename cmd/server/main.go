@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/yashthakur-01/agent-harness/internal/config"
 	"github.com/yashthakur-01/agent-harness/internal/handler"
@@ -34,6 +36,9 @@ func main() {
 	e := router.New(log, sandboxHandler, mcpHandler)
 	srv := server.New(e, cfg, log)
 
-	// 4. Start serving HTTP traffic and block until Ctrl+C / SIGTERM.
-	srv.Start()
+	// 4. Start serving HTTP traffic and the sandbox TTL reaper (checks every 1m,
+	// destroys sandboxes idle > 30m). Blocks until Ctrl+C / SIGTERM.
+	srv.Start(func(ctx context.Context) {
+		sandboxService.StartReaper(ctx, time.Minute, 30*time.Minute, log)
+	})
 }

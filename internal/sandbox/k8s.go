@@ -64,17 +64,25 @@ func (k *K8sSandbox) Create(ctx context.Context) error {
 
 	// Equivalent to a Kubernetes pod.yaml container spec, written as Go structs.
 	container := corev1.Container{
-		Name:    "sandbox",
-		Image:   k.cfg.Image,
-		Command: []string{"sleep", "infinity"},
+		Name:  "sandbox",
+		Image: k.cfg.Image,
+		// PullIfNotPresent prevents ErrImagePull when using local images loaded into `kind`
+		// (Kubernetes defaults to Always for `:latest` tags).
+		ImagePullPolicy: corev1.PullIfNotPresent,
+		Command:         []string{"sleep", "infinity"},
 	}
 
+	// Apply memory and CPU caps so a misbehaving sandbox cannot starve the cluster node.
+	limits := corev1.ResourceList{}
 	if k.cfg.MemoryMB > 0 {
-		container.Resources = corev1.ResourceRequirements{
-			Limits: corev1.ResourceList{
-				corev1.ResourceMemory: resource.MustParse(fmt.Sprintf("%dMi", k.cfg.MemoryMB)),
-			},
-		}
+		limits[corev1.ResourceMemory] = resource.MustParse(fmt.Sprintf("%dMi", k.cfg.MemoryMB))
+	}
+	if k.cfg.CPUCores > 0 {
+		// Kubernetes expresses fractional CPUs in millicores (1.0 core = 1000m).
+		limits[corev1.ResourceCPU] = resource.MustParse(fmt.Sprintf("%dm", int64(k.cfg.CPUCores*1000)))
+	}
+	if len(limits) > 0 {
+		container.Resources = corev1.ResourceRequirements{Limits: limits}
 	}
 
 	pod := &corev1.Pod{

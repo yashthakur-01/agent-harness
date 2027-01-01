@@ -30,13 +30,19 @@ func New(e *echo.Echo, cfg *config.Config, log zerolog.Logger) *Server {
 }
 
 // Start runs the HTTP server and blocks until a shutdown signal is received.
-func (s *Server) Start() {
+// Optional onStart callbacks receive the server's signal-bound context so
+// background workers (like the sandbox TTL reaper) stop cleanly on Ctrl+C / SIGTERM.
+func (s *Server) Start(onStart ...func(context.Context)) {
 	addr := ":" + s.cfg.Port
 
 	// OS signals (Ctrl+C / SIGTERM) target the entire process. signal.NotifyContext
 	// cancels `ctx` (closing ctx.Done()) when either signal arrives.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop() // Unregisters signal listener and cancels ctx on exit to avoid leaks.
+
+	for _, fn := range onStart {
+		fn(ctx)
+	}
 
 	// Run Echo in a separate goroutine because s.echo.Start blocks forever;
 	// keeping the main goroutine free lets us wait on `<-ctx.Done()` below.

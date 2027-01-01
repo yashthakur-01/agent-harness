@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/rs/zerolog"
 	"github.com/yashthakur-01/agent-harness/internal/config"
 	"github.com/yashthakur-01/agent-harness/internal/repository"
 	"github.com/yashthakur-01/agent-harness/internal/sandbox"
@@ -48,6 +49,7 @@ func (s *SandboxService) CreateSandbox(ctx context.Context, input CreateSandboxI
 	sbCfg := sandbox.Config{
 		Image:    image,
 		MemoryMB: memoryMB,
+		CPUCores: 1.0, // Default CPU cap (1 core) per sandbox
 	}
 
 	var sb sandbox.Sandbox
@@ -78,6 +80,31 @@ func (s *SandboxService) CreateSandbox(ctx context.Context, input CreateSandboxI
 	id := fmt.Sprintf("sb-%d", time.Now().UnixNano())
 	s.repo.Save(id, mgr)
 	return id, nil
+}
+
+// StartReaper launches a background goroutine that periodically destroys
+// sandboxes idle longer than maxIdle. It exits cleanly when ctx is cancelled.
+func (s *SandboxService) StartReaper(ctx context.Context, interval, maxIdle time.Duration, log zerolog.Logger) {
+	ticker := time.NewTicker(interval)
+	go func() {
+		defer ticker.Stop() // Prevent ticker resource leak on shutdown.
+		for {
+			select {
+			case <-ctx.Done():
+				return // Server is shutting down; stop reaping.
+			case <-ticker.C:
+				// DeleteExpired removes entries under the lock and returns them so
+				// slow Docker/K8s Destroy calls run OUTSIDE the repository mutex.
+				for _, mgr := range s.repo.DeleteExpired(maxIdle) {
+					if err := mgr.Destroy(context.Background()); err != nil {
+						log.Error().Err(err).Msg("reaper failed to destroy expired sandbox")
+					} else {
+						log.Info().Msg("reaped expired sandbox")
+					}
+				}
+			}
+		}
+	}()
 }
 
 // DestroySandbox removes the sandbox from the repository and tears down its container/Pod.

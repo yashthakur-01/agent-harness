@@ -4,8 +4,9 @@ import "context"
 
 // Config holds the runtime settings needed to boot an isolated sandbox.
 type Config struct {
-	Image    string // Container image to run (e.g. "agent-sandbox:v1")
-	MemoryMB int64  // Memory limit in megabytes (e.g. 512)
+	Image    string  // Container image to run (e.g. "agent-sandbox:v1")
+	MemoryMB int64   // Memory limit in megabytes (e.g. 512)
+	CPUCores float64 // CPU limit in cores (e.g. 1.0 = one full core)
 }
 
 // ExecResult captures the output of a single command run inside a sandbox.

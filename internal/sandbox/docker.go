@@ -30,6 +30,11 @@ func (d *DockerSandbox) Create(ctx context.Context) error {
 		args = append(args, "--memory", fmt.Sprintf("%dm", d.cfg.MemoryMB))
 	}
 
+	// Cap CPU usage so runaway code/tests cannot starve the host machine.
+	if d.cfg.CPUCores > 0 {
+		args = append(args, "--cpus", fmt.Sprintf("%.2f", d.cfg.CPUCores))
+	}
+
 	args = append(args, d.cfg.Image, "sleep", "infinity")
 
 	// CommandContext ties the docker CLI process to ctx for timeout/cancellation.

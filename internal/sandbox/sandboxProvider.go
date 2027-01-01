@@ -6,7 +6,26 @@ import (
 	"fmt"
 	"path"
 	"strings"
+	"time"
 )
+
+const (
+	// defaultCommandTimeout caps every command run inside a sandbox so infinite loops
+	// or hung tests never freeze a backend worker.
+	defaultCommandTimeout = 60 * time.Second
+
+	// maxOutputBytes caps Stdout/Stderr returned to callers so huge logs cannot
+	// overflow the AI agent's context window.
+	maxOutputBytes = 32 * 1024 // 32 KB per stream
+)
+
+// truncate shortens s to maxBytes and appends a marker if content was dropped.
+func truncate(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	return s[:maxBytes] + "\n... [output truncated]"
+}
 
 // SandboxManager wraps a Sandbox provider (Docker or K8s) with high-level
 // workspace operations used by the AI coding agent.
@@ -23,9 +42,35 @@ func NewSandboxManager(provider Sandbox) *SandboxManager {
 	}
 }
 
+// resolvePath joins relPath onto workDir and rejects any path traversal attempt
+// (such as "../../etc/passwd") that would escape /workspace.
+func (s *SandboxManager) resolvePath(relPath string) (string, error) {
+	if relPath == "" || relPath == "." {
+		return s.workDir, nil
+	}
+
+	// path.Join cleans `.` and `..` segments using Linux `/` separators.
+	full := path.Join(s.workDir, relPath)
+	if full != s.workDir && !strings.HasPrefix(full, s.workDir+"/") {
+		return "", fmt.Errorf("path %q escapes workspace", relPath)
+	}
+	return full, nil
+}
+
+// execWithGuardrails enforces a per-command timeout and caps Stdout/Stderr size.
+func (s *SandboxManager) execWithGuardrails(ctx context.Context, cmd []string) (ExecResult, error) {
+	execCtx, cancel := context.WithTimeout(ctx, defaultCommandTimeout)
+	defer cancel() // Always release the timer if the command finishes early.
+
+	res, err := s.provider.Exec(execCtx, cmd)
+	res.Stdout = truncate(res.Stdout, maxOutputBytes)
+	res.Stderr = truncate(res.Stderr, maxOutputBytes)
+	return res, err
+}
+
 // runChecked is a small helper for commands where any non-zero exit code is an error.
 func (s *SandboxManager) runChecked(ctx context.Context, cmd []string) (ExecResult, error) {
-	res, err := s.provider.Exec(ctx, cmd)
+	res, err := s.execWithGuardrails(ctx, cmd)
 	if err != nil {
 		return res, err
 	}
@@ -52,9 +97,9 @@ func (s *SandboxManager) CloneRepository(ctx context.Context, repoURL, branch st
 
 // ListFiles returns files and folders under dir (up to depth 2), excluding .git.
 func (s *SandboxManager) ListFiles(ctx context.Context, dir string) ([]string, error) {
-	target := s.workDir
-	if dir != "" && dir != "." {
-		target = path.Join(s.workDir, dir)
+	target, err := s.resolvePath(dir)
+	if err != nil {
+		return nil, err
 	}
 
 	args := []string{"find", target, "-maxdepth", "2", "-not", "-path", "*/.git*"}
@@ -76,7 +121,10 @@ func (s *SandboxManager) ListFiles(ctx context.Context, dir string) ([]string, e
 
 // ReadFile returns the contents of filePath relative to workDir.
 func (s *SandboxManager) ReadFile(ctx context.Context, filePath string) (string, error) {
-	fullPath := path.Join(s.workDir, filePath)
+	fullPath, err := s.resolvePath(filePath)
+	if err != nil {
+		return "", err
+	}
 
 	args := []string{"cat", fullPath}
 	res, err := s.runChecked(ctx, args)
@@ -89,8 +137,8 @@ func (s *SandboxManager) ReadFile(ctx context.Context, filePath string) (string,
 // SearchCode searches workDir using ripgrep (`rg`), returning up to 50 matches per file.
 func (s *SandboxManager) SearchCode(ctx context.Context, query string) (string, error) {
 	args := []string{"rg", "--line-number", "--no-heading", "--max-count", "50", query, s.workDir}
-	// Call Exec directly (not runChecked) because rg exits 1 when 0 matches are found.
-	res, err := s.provider.Exec(ctx, args)
+	// Call execWithGuardrails directly (not runChecked) because rg exits 1 when 0 matches are found.
+	res, err := s.execWithGuardrails(ctx, args)
 
 	if err != nil {
 		return "", err
@@ -123,7 +171,7 @@ func (s *SandboxManager) ApplyPatch(ctx context.Context, patch string) error {
 func (s *SandboxManager) RunTests(ctx context.Context, testCmd string) (ExecResult, error) {
 
 	shellCmd := fmt.Sprintf("cd %s && %s", s.workDir, testCmd)
-	return s.provider.Exec(ctx, []string{"sh", "-c", shellCmd})
+	return s.execWithGuardrails(ctx, []string{"sh", "-c", shellCmd})
 
 }
 
